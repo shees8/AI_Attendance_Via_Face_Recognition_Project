@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FaceGuard AI — Automated Attendance & Anti-Spoofing</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%234f46e5'/%3E%3Cstop offset='100%25' stop-color='%230ea5e9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M20 14h-4a4 4 0 0 0-4 4v4m32-8h4a4 4 0 0 1 4 4v4M20 50h-4a4 4 0 0 1-4-4v-4m32 8h4a4 4 0 0 0 4-4v-4' stroke='white' stroke-width='4' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='25' cy='28' r='2.5' fill='white'/%3E%3Ccircle cx='39' cy='28' r='2.5' fill='white'/%3E%3Cpath d='M25 38c2.2 2.5 5 3.5 7 3.5s4.8-1 7-3.5' stroke='white' stroke-width='3.5' stroke-linecap='round' fill='none'/%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = { darkMode: 'class' };
+  </script>
+  <style>
+    @keyframes scanline {
+      0% { transform: translateY(-100%); }
+      100% { transform: translateY(420%); }
+    }
+    .animate-scan {
+      animation: scanline 2s linear infinite;
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.35); }
+      50% { box-shadow: 0 0 0 8px rgba(99, 102, 241, 0); }
+    }
+    .pulse-ring {
+      animation: pulseGlow 2.4s infinite;
+    }
+    .card-hover {
+      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+    }
+    .card-hover:hover {
+      transform: translateY(-2px);
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen transition-colors duration-300 selection:bg-indigo-500 selection:text-white">
+
+  <!-- Toast Notification Stack -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <!-- Top Navigation Header -->
+  <header class="sticky top-0 z-30 border-b border-slate-200/90 dark:border-slate-800/90 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md px-6 py-3 transition-colors duration-300">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <!-- Custom SVG App Logo -->
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-sky-500 flex items-center justify-center text-white shadow-lg shadow-indigo-500/25">
+          <svg class="w-6 h-6" viewBox="0 0 64 64" fill="none">
+            <path d="M18 12h-4a4 4 0 0 0-4 4v4m36-8h4a4 4 0 0 1 4 4v4M18 52h-4a4 4 0 0 1-4-4v-4m36 8h4a4 4 0 0 0 4-4v-4" stroke="white" stroke-width="4.5" stroke-linecap="round"/>
+            <circle cx="24" cy="28" r="3" fill="white"/>
+            <circle cx="40" cy="28" r="3" fill="white"/>
+            <path d="M24 39c2.5 2.8 5.5 3.8 8 3.8s5.5-1 8-3.8" stroke="white" stroke-width="4" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base font-bold tracking-tight">FaceGuard AI Attendance</h1>
+            
+          </div>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Bahria University Lahore • MobileFaceNet + Dual Anti-Spoofing</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <!-- Audio Feedback Toggle -->
+        <button onclick="toggleSound()" id="soundBtn" title="Toggle Audio Chimes" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100/80 hover:bg-slate-200/80 dark:bg-slate-800/80 dark:hover:bg-slate-700 text-xs font-medium transition">
+          <span id="soundIconWrap" class="flex items-center"></span>
+        </button>
+
+        <!-- Live Camera Pill -->
+        <span id="camBadge" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+          <span id="camDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+          <span id="camLabel">Camera Off</span>
+        </span>
+
+        <!-- Export CSV -->
+        <a href="/api/export/csv" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white text-xs font-semibold shadow-sm shadow-emerald-600/20 transition">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          Export CSV
+        </a>
+
+        <!-- Light / Dark Mode Switch -->
+        <button onclick="toggleTheme()" id="themeBtn" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold shadow-sm transition">
+          <span id="themeIconWrap" class="flex items-center"></span>
+          <span id="themeLabel">Light Mode</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto p-4 space-y-4">
+    <!-- Interactive KPI Metrics Strip -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div class="card-hover bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-3.5 flex items-center justify-between shadow-sm">
+        <div>
+          <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Enrolled Students</p>
+          <p id="kpiEnrolled" class="text-2xl font-extrabold mt-0.5 tracking-tight">0</p>
+        </div>
+        <div class="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20 flex items-center justify-center">
+          <i data-lucide="users" class="w-5 h-5"></i>
+        </div>
+      </div>
+
+      <div class="card-hover bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-3.5 flex items-center justify-between shadow-sm">
+        <div>
+          <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Marked Present</p>
+          <p id="kpiPresent" class="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-0.5 tracking-tight">0</p>
+        </div>
+        <div class="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center justify-center">
+          <i data-lucide="user-check" class="w-5 h-5"></i>
+        </div>
+      </div>
+
+      <div onclick="setFilter('FLAGGED_REVIEW')" class="card-hover cursor-pointer bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 hover:border-amber-500/50 p-3.5 flex items-center justify-between shadow-sm" title="Click to filter flagged reviews">
+        <div>
+          <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Flagged for Review</p>
+          <p id="kpiFlagged" class="text-2xl font-extrabold text-amber-500 mt-0.5 tracking-tight">0</p>
+        </div>
+        <div class="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-500 border border-amber-500/20 flex items-center justify-center">
+          <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+        </div>
+      </div>
+
+      <div onclick="setFilter('REJECTED_SPOOF')" class="card-hover cursor-pointer bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 hover:border-rose-500/50 p-3.5 flex items-center justify-between shadow-sm" title="Click to filter blocked spoofs">
+        <div>
+          <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Spoofs Blocked</p>
+          <p id="kpiSpoofs" class="text-2xl font-extrabold text-rose-600 dark:text-rose-400 mt-0.5 tracking-tight">0</p>
+        </div>
+        <div class="w-10 h-10 rounded-xl bg-rose-500/10 text-rose-500 border border-rose-500/20 flex items-center justify-center">
+          <i data-lucide="shield-alert" class="w-5 h-5"></i>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main 12-Column Workspace -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- Left Camera & Recognition Stage (7 cols) -->
+      <section class="lg:col-span-7 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-4 space-y-3.5 shadow-sm">
+        <!-- Session & Operating Threshold Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="relative">
+              <i data-lucide="book-open" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5"></i>
+              <input id="courseCode" value="CSC-312-AI" title="Course Code" class="pl-8 pr-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 font-mono w-32 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+
+            <div class="relative">
+              <i data-lucide="shield-check" class="w-3.5 h-3.5 text-indigo-500 absolute left-2.5 top-2.5"></i>
+              <select id="livenessMode" class="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="passive">Passive Liveness (LBP + FFT)</option>
+                <option value="active">Active Challenge (Blink / Head Turn)</option>
+                <option value="both">Hybrid Defense (Passive + Active)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 text-xs bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
+            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-indigo-500"></i>
+            <label title="Auto-Present Similarity Threshold">τ_high:
+              <input id="tauHigh" type="number" step="0.02" min="0.2" max="0.9" value="0.48" class="w-14 ml-0.5 px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-center font-mono" />
+            </label>
+            <label title="Manual Review Lower Threshold">τ_low:
+              <input id="tauLow" type="number" step="0.02" min="0.1" max="0.8" value="0.36" class="w-14 ml-0.5 px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-center font-mono" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Interactive Biometric Viewport -->
+        <div class="relative rounded-xl overflow-hidden bg-slate-950 aspect-video flex items-center justify-center border border-slate-300 dark:border-slate-800 shadow-inner">
+          <video id="video" autoplay playsinline class="w-full h-full object-cover"></video>
+          <canvas id="overlay" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
+
+          <!-- Biometric Viewfinder Corner Brackets -->
+          <div class="absolute inset-4 pointer-events-none opacity-45">
+            <div class="w-6 h-6 border-t-2 border-l-2 border-indigo-400 rounded-tl-md absolute top-0 left-0"></div>
+            <div class="w-6 h-6 border-t-2 border-r-2 border-indigo-400 rounded-tr-md absolute top-0 right-0"></div>
+            <div class="w-6 h-6 border-b-2 border-l-2 border-indigo-400 rounded-bl-md absolute bottom-0 left-0"></div>
+            <div class="w-6 h-6 border-b-2 border-r-2 border-indigo-400 rounded-br-md absolute bottom-0 right-0"></div>
+          </div>
+
+          <!-- Top-Left Live Sensor Telemetry -->
+          <div id="hudTelemetry" class="hidden absolute top-3 left-3 px-2.5 py-1 rounded-md bg-slate-950/75 backdrop-blur border border-white/10 text-[10px] font-mono text-emerald-400 flex items-center gap-2 pointer-events-none">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
+            <span id="hudRes">640×480 • READY</span>
+          </div>
+
+          <!-- Interactive Countdown Overlay -->
+          <div id="countdownOverlay" class="hidden absolute inset-0 bg-slate-950/45 backdrop-blur-[2px] flex flex-col items-center justify-center text-white pointer-events-none">
+            <div id="countdownNum" class="w-16 h-16 rounded-full bg-indigo-600/90 border-2 border-white flex items-center justify-center text-2xl font-black shadow-xl">3</div>
+            <p id="countdownHint" class="mt-2 text-xs font-semibold tracking-wide bg-slate-950/75 px-3 py-1 rounded-full">Hold steady...</p>
+          </div>
+
+          <!-- Empty Camera Placeholder -->
+          <div id="camPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center text-slate-300 gap-2.5 bg-gradient-to-b from-slate-900 to-slate-950">
+            <button onclick="toggleCamera()" class="w-14 h-14 rounded-2xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 flex items-center justify-center text-indigo-400 transition pulse-ring">
+              <i data-lucide="video" class="w-6 h-6"></i>
+            </button>
+            <div class="text-center">
+              <p class="text-xs font-semibold text-white">Camera Feed Offline</p>
+              <p class="text-[11px] text-slate-400 mt-0.5">Click the icon above to start webcam or upload a class photo</p>
+            </div>
+          </div>
+
+          <!-- Active Laser Scan Line -->
+          <div id="scanBeam" class="hidden absolute inset-x-0 h-16 bg-gradient-to-b from-transparent via-indigo-500/25 to-sky-400/60 border-b-2 border-sky-400 animate-scan pointer-events-none"></div>
+
+          <!-- Active Liveness Challenge Prompt Banner -->
+          <div id="challengeBanner" class="hidden absolute bottom-3 inset-x-4 bg-indigo-600/95 backdrop-blur text-white px-4 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 shadow-lg border border-indigo-400/40">
+            <i data-lucide="eye" class="w-4 h-4 animate-bounce"></i>
+            <span>Liveness Challenge: Blink naturally or turn your head slightly!</span>
+          </div>
+        </div>
+
+        <!-- Primary Action Controls -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="toggleCamera()" id="camBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition">
+            <i data-lucide="video" class="w-3.5 h-3.5"></i>
+            <span id="camBtnText">Start Camera</span>
+          </button>
+
+          <button onclick="runAttendanceScan()" id="scanBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] text-white text-xs font-semibold shadow-sm shadow-indigo-600/25 transition">
+            <i data-lucide="scan" class="w-3.5 h-3.5"></i>
+            <span>Scan & Mark Attendance</span>
+          </button>
+
+          <button onclick="toggleAutoScan()" id="autoScanBtn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold transition">
+            <i data-lucide="repeat" class="w-3.5 h-3.5 text-emerald-500"></i>
+            <span id="autoScanText">Auto-Scan: Off</span>
+          </button>
+
+          <label class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold cursor-pointer transition">
+            <i data-lucide="image-plus" class="w-3.5 h-3.5 text-sky-500"></i>
+            <span>Class Photo</span>
+            <input type="file" accept="image/*" onchange="uploadClassPhoto(event)" class="hidden" />
+          </label>
+
+          <span id="scanStatus" class="text-xs text-slate-500 dark:text-slate-400 ml-auto font-medium"></span>
+        </div>
+
+        <!-- Interactive Detection & Confidence Breakdown Cards -->
+        <div id="liveResults" class="space-y-2"></div>
+      </section>
+
+      <!-- Right Enrollment & Teacher Review Column (5 cols) -->
+      <section class="lg:col-span-5 space-y-4">
+        <!-- Step-by-Step Enrollment Card -->
+        <div class="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-4 space-y-3 shadow-sm">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold flex items-center gap-2">
+              <i data-lucide="user-plus" class="w-4 h-4 text-sky-500"></i>
+              Enroll Consenting Student
+            </h2>
+            <span class="text-[11px] px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20 font-semibold">5-Pose Burst</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div class="relative">
+              <i data-lucide="hash" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5"></i>
+              <input id="enrollId" placeholder="03-134232-012" class="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 focus:outline-none focus:ring-2 focus:ring-sky-500" />
+            </div>
+            <div class="relative">
+              <i data-lucide="user" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5"></i>
+              <input id="enrollName" placeholder="Student Full Name" class="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 focus:outline-none focus:ring-2 focus:ring-sky-500" />
+            </div>
+          </div>
+
+          <label class="flex items-start gap-2 text-xs text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-lg border border-slate-200/80 dark:border-slate-800 cursor-pointer hover:border-sky-500/40 transition">
+            <input id="consentCheck" type="checkbox" class="mt-0.5 rounded text-sky-600 focus:ring-sky-500" />
+            <span>Informed written consent signed (AES-encrypted 512-D embedding only; auto-deletes in 120 days).</span>
+          </label>
+
+          <!-- Enrollment Progress Bar -->
+          <div id="enrollProgressWrap" class="hidden space-y-1">
+            <div class="flex justify-between text-[11px] text-sky-600 dark:text-sky-400 font-semibold">
+              <span id="enrollStepText">Capturing pose 1/5...</span>
+              <span id="enrollPct">20%</span>
+            </div>
+            <div class="w-full h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+              <div id="enrollBar" class="h-full bg-gradient-to-r from-sky-500 to-indigo-500 transition-all duration-200" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <button onclick="enrollBurst()" id="enrollBtn" class="w-full py-2 rounded-lg bg-sky-600 hover:bg-sky-500 active:scale-[0.99] text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm shadow-sky-600/20 transition">
+            <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+            <span>Capture 5 Frames & Enroll</span>
+          </button>
+        </div>
+
+        <!-- Encrypted Templates List -->
+        <div class="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-4 space-y-2.5 shadow-sm">
+          <div class="flex justify-between items-center">
+            <h2 class="text-sm font-bold flex items-center gap-2">
+              <i data-lucide="lock" class="w-4 h-4 text-emerald-500"></i>
+              Encrypted Templates (<span id="studentCount">0</span>)
+            </h2>
+            <button onclick="loadDashboard()" class="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline">
+              <i data-lucide="refresh-cw" class="w-3 h-3"></i> Refresh
+            </button>
+          </div>
+          <div id="studentsList" class="max-h-32 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 text-xs"></div>
+        </div>
+
+        <!-- Attendance & Teacher Manual Review Queue -->
+        <div class="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-4 space-y-2.5 shadow-sm">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-bold flex items-center gap-2">
+              <i data-lucide="clipboard-check" class="w-4 h-4 text-indigo-500"></i>
+              Review & Audit Log
+            </h2>
+            <div class="flex items-center gap-1 text-[11px]">
+              <button onclick="setFilter('ALL')" id="tabALL" class="px-2 py-0.5 rounded-md bg-indigo-600 text-white font-semibold">All</button>
+              <button onclick="setFilter('FLAGGED_REVIEW')" id="tabFLAGGED_REVIEW" class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium">Flagged</button>
+              <button onclick="setFilter('REJECTED_SPOOF')" id="tabREJECTED_SPOOF" class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium">Spoofs</button>
+            </div>
+          </div>
+          <div id="attendanceList" class="max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 text-xs"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const video = document.getElementById('video');
+    const overlay = document.getElementById('overlay');
+    const ctx = overlay.getContext('2d');
+    let mediaStream = null;
+    let currentFilter = 'ALL';
+    let cachedAttendance = [];
+    let autoScanTimer = null;
+    let soundEnabled = true;
+
+    // Subtle synthesized audio feedback (no external files required)
+    function playTone(type) {
+      if (!soundEnabled) return;
+      try {
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        gain.gain.value = 0.06;
+
+        if (type === 'success') {
+          osc.frequency.setValueAtTime(587.33, audioCtx.currentTime); // D5
+          osc.frequency.setValueAtTime(880, audioCtx.currentTime + 0.1); // A5
+        } else if (type === 'spoof') {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(220, audioCtx.currentTime);
+          osc.frequency.setValueAtTime(165, audioCtx.currentTime + 0.12);
+        } else {
+          osc.frequency.setValueAtTime(523.25, audioCtx.currentTime);
+        }
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.24);
+      } catch (e) {}
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      document.getElementById('soundIconWrap').innerHTML = soundEnabled
+        ? '<i data-lucide="volume-2" class="w-3.5 h-3.5 text-indigo-500"></i>'
+        : '<i data-lucide="volume-x" class="w-3.5 h-3.5 text-slate-400"></i>';
+      lucide.createIcons();
+      showToast(soundEnabled ? 'Audio feedback enabled.' : 'Audio feedback muted.', 'info');
+    }
+
+    function applyTheme(isDark) {
+      document.documentElement.classList.toggle('dark', isDark);
+      localStorage.setItem('faceguard_theme', isDark ? 'dark' : 'light');
+      document.getElementById('themeLabel').textContent = isDark ? 'Light Mode' : 'Dark Mode';
+      document.getElementById('themeIconWrap').innerHTML = isDark
+        ? '<i data-lucide="sun" class="w-3.5 h-3.5 text-amber-400"></i>'
+        : '<i data-lucide="moon" class="w-3.5 h-3.5 text-indigo-600"></i>';
+      lucide.createIcons();
+    }
+
+    function toggleTheme() {
+      const isCurrentlyDark = document.documentElement.classList.contains('dark');
+      applyTheme(!isCurrentlyDark);
+    }
+
+    function showToast(message, type = 'info') {
+      const colors = {
+        success: 'bg-emerald-600 text-white border-emerald-500',
+        error: 'bg-rose-600 text-white border-rose-500',
+        warning: 'bg-amber-500 text-slate-950 border-amber-400',
+        info: 'bg-slate-800 text-white border-slate-700'
+      };
+      const icons = {
+        success: 'check-circle-2',
+        error: 'shield-alert',
+        warning: 'alert-triangle',
+        info: 'info'
+      };
+      const el = document.createElement('div');
+      el.className = `flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-xl text-xs font-semibold transition-all duration-300 ${colors[type] || colors.info}`;
+      el.innerHTML = `<i data-lucide="${icons[type]}" class="w-4 h-4 shrink-0"></i><span>${message}</span>`;
+      document.getElementById('toastContainer').appendChild(el);
+      lucide.createIcons();
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(6px)';
+        setTimeout(() => el.remove(), 300);
+      }, 3600);
+    }
+
+    async function toggleCamera() {
+      const btnText = document.getElementById('camBtnText');
+      const placeholder = document.getElementById('camPlaceholder');
+      const camDot = document.getElementById('camDot');
+      const camLabel = document.getElementById('camLabel');
+      const hud = document.getElementById('hudTelemetry');
+
+      if (mediaStream) {
+        if (autoScanTimer) toggleAutoScan();
+        mediaStream.getTracks().forEach(t => t.stop());
+        mediaStream = null;
+        video.srcObject = null;
+        ctx.clearRect(0, 0, overlay.width, overlay.height);
+        placeholder.classList.remove('hidden');
+        hud.classList.add('hidden');
+        btnText.textContent = 'Start Camera';
+        camDot.className = 'w-2 h-2 rounded-full bg-slate-400';
+        camLabel.textContent = 'Camera Off';
+        return;
+      }
+
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+        video.srcObject = mediaStream;
+        placeholder.classList.add('hidden');
+        hud.classList.remove('hidden');
+        btnText.textContent = 'Stop Camera';
+        camDot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
+        camLabel.textContent = 'Live Webcam';
+        playTone('info');
+        showToast('Webcam active and biometric HUD ready.', 'success');
+      } catch (err) {
+        showToast('Could not access webcam. Allow camera permissions in browser.', 'error');
+      }
+    }
+
+    function toggleAutoScan() {
+      const btnText = document.getElementById('autoScanText');
+      const btn = document.getElementById('autoScanBtn');
+      if (autoScanTimer) {
+        clearInterval(autoScanTimer);
+        autoScanTimer = null;
+        btnText.textContent = 'Auto-Scan: Off';
+        btn.classList.remove('border-emerald-500', 'bg-emerald-500/10');
+        showToast('Continuous classroom auto-scan stopped.', 'info');
+        return;
+      }
+      if (!mediaStream) {
+        showToast('Start the camera first to enable Auto-Scan.', 'warning');
+        return;
+      }
+      btnText.textContent = 'Auto-Scan: ON (4s)';
+      btn.classList.add('border-emerald-500', 'bg-emerald-500/10');
+      showToast('Auto-Scan active: checking every 4 seconds.', 'success');
+      runAttendanceScan();
+      autoScanTimer = setInterval(() => {
+        if (mediaStream) runAttendanceScan();
+      }, 4000);
+    }
+
+    function grabFrameDataUrl() {
+      const c = document.createElement('canvas');
+      c.width = video.videoWidth || 640;
+      c.height = video.videoHeight || 480;
+      c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', 0.9);
+    }
+
+    async function captureBurst(count = 5, delayMs = 240, onStep = null) {
+      const frames = [];
+      for (let i = 0; i < count; i++) {
+        if (onStep) onStep(i + 1, count);
+        frames.push(grabFrameDataUrl());
+        await new Promise(r => setTimeout(r, delayMs));
+      }
+      return frames;
+    }
+
+    async function runCountdown(hintText) {
+      const box = document.getElementById('countdownOverlay');
+      const num = document.getElementById('countdownNum');
+      document.getElementById('countdownHint').textContent = hintText;
+      box.classList.remove('hidden');
+      for (let n = 2; n >= 1; n--) {
+        num.textContent = n;
+        await new Promise(r => setTimeout(r, 450));
+      }
+      box.classList.add('hidden');
+    }
+
+    async function enrollBurst() {
+      const student_id = document.getElementById('enrollId').value.trim();
+      const full_name = document.getElementById('enrollName').value.trim();
+      const consent_signed = document.getElementById('consentCheck').checked;
+
+      if (!mediaStream) {
+        showToast('Start the camera first before enrolling.', 'warning');
+        return;
+      }
+      if (!student_id || !full_name) {
+        showToast('Enter both Roll No and Full Name.', 'warning');
+        return;
+      }
+      if (!consent_signed) {
+        showToast('Written informed consent must be checked first.', 'error');
+        return;
+      }
+
+      await runCountdown('Look at camera & turn head slightly...');
+
+      const wrap = document.getElementById('enrollProgressWrap');
+      const bar = document.getElementById('enrollBar');
+      const stepTxt = document.getElementById('enrollStepText');
+      const pctTxt = document.getElementById('enrollPct');
+      wrap.classList.remove('hidden');
+
+      const images = await captureBurst(5, 260, (step, total) => {
+        const pct = Math.round((step / total) * 100);
+        bar.style.width = `${pct}%`;
+        stepTxt.textContent = `Capturing pose ${step}/${total}...`;
+        pctTxt.textContent = `${pct}%`;
+      });
+
+      const res = await fetch('/api/enroll', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ student_id, full_name, consent_signed, images })
+      });
+      const data = await res.json();
+      wrap.classList.add('hidden');
+      bar.style.width = '0%';
+
+      if (res.ok) {
+        playTone('success');
+        showToast(data.message, 'success');
+        document.getElementById('enrollId').value = '';
+        document.getElementById('enrollName').value = '';
+        document.getElementById('consentCheck').checked = false;
+        loadDashboard();
+      } else {
+        playTone('spoof');
+        showToast(data.detail || 'Enrollment failed.', 'error');
+      }
+    }
+
+    function drawBoxes(faces, sourceW, sourceH) {
+      overlay.width = sourceW;
+      overlay.height = sourceH;
+      ctx.clearRect(0, 0, sourceW, sourceH);
+      faces.forEach(f => {
+        const [x1, y1, x2, y2] = f.bbox;
+        const color = f.status === 'PRESENT' || f.status === 'DUPLICATE_IGNORED'
+          ? '#10b981'
+          : (f.status === 'FLAGGED_REVIEW' ? '#f59e0b' : '#ef4444');
+
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+
+        const label = `${f.name} • ${(f.similarity * 100).toFixed(0)}% [${f.status}]`;
+        ctx.font = 'bold 13px sans-serif';
+        const textW = ctx.measureText(label).width + 14;
+        ctx.fillStyle = color;
+        ctx.fillRect(x1, Math.max(0, y1 - 24), textW, 22);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(label, x1 + 7, Math.max(15, y1 - 8));
+      });
+    }
+
+    async function runAttendanceScan() {
+      if (!mediaStream) {
+        showToast('Start the camera or upload a class photo first.', 'warning');
+        return;
+      }
+      const mode = document.getElementById('livenessMode').value;
+      const beam = document.getElementById('scanBeam');
+      const banner = document.getElementById('challengeBanner');
+      beam.classList.remove('hidden');
+
+      if (mode !== 'passive') {
+        banner.classList.remove('hidden');
+      }
+
+      const frames = mode === 'passive' ? [grabFrameDataUrl()] : await captureBurst(6, 240);
+      await sendFrames(frames, video.videoWidth || 640, video.videoHeight || 480);
+
+      beam.classList.add('hidden');
+      banner.classList.add('hidden');
+    }
+
+    async function uploadClassPhoto(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = async () => {
+          document.getElementById('camPlaceholder').classList.add('hidden');
+          overlay.width = img.width;
+          overlay.height = img.height;
+          await sendFrames([reader.result], img.width, img.height);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function sendFrames(frames, w, h) {
+      const statusEl = document.getElementById('scanStatus');
+      statusEl.textContent = 'Analyzing biometric embeddings...';
+      const tauHigh = parseFloat(document.getElementById('tauHigh').value);
+      const tauLow = parseFloat(document.getElementById('tauLow').value);
+
+      const res = await fetch('/api/recognize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          course_code: document.getElementById('courseCode').value,
+          liveness_mode: document.getElementById('livenessMode').value,
+          tau_high: tauHigh,
+          tau_low: tauLow,
+          frames
+        })
+      });
+      const data = await res.json();
+      const count = data.faces?.length || 0;
+      statusEl.textContent = `Detected ${count} face(s)`;
+
+      if (data.faces && count > 0) {
+        drawBoxes(data.faces, w, h);
+        document.getElementById('liveResults').innerHTML = data.faces.map(f => {
+          const isOk = f.status === 'PRESENT' || f.status === 'DUPLICATE_IGNORED';
+          const badge = isOk
+            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+            : f.status === 'FLAGGED_REVIEW'
+            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
+            : 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30';
+
+          const barColor = isOk ? 'bg-emerald-500' : (f.status === 'FLAGGED_REVIEW' ? 'bg-amber-500' : 'bg-rose-500');
+          const simPct = Math.max(0, Math.min(100, Math.round(f.similarity * 100)));
+
+          return `
+            <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/80 space-y-2 text-xs">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="font-bold text-sm">${f.name}</span>
+                  <span class="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700/70 font-mono text-[11px]">${f.latency_ms} ms</span>
+                  <span class="text-slate-500 dark:text-slate-400 text-[11px]">Blur: ${f.blur_score}</span>
+                </div>
+                <span class="px-2.5 py-0.5 rounded-md border font-bold text-[11px] ${badge}">${f.status}</span>
+              </div>
+
+              <!-- Cosine Similarity Gauge -->
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                  <span>Cosine Similarity: <b class="text-slate-800 dark:text-slate-200">${f.similarity}</b> (τ_high = ${tauHigh})</span>
+                  <span>${f.liveness_details}</span>
+                </div>
+                <div class="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                  <div class="h-full ${barColor} transition-all duration-300" style="width: ${simPct}%"></div>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        const hasSpoof = data.faces.some(f => f.status === 'REJECTED_SPOOF');
+        const hasPresent = data.faces.some(f => f.status === 'PRESENT');
+        if (hasSpoof) {
+          playTone('spoof');
+          showToast('Presentation attack blocked by liveness check!', 'error');
+        } else if (hasPresent) {
+          playTone('success');
+          showToast('Student verified and attendance marked!', 'success');
+        }
+      } else {
+        showToast('No faces detected in frame.', 'warning');
+      }
+      loadDashboard();
+    }
+
+    async function deleteStudent(id) {
+      await fetch(`/api/students/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      showToast(`Deleted encrypted biometric template for ${id}.`, 'info');
+      loadDashboard();
+    }
+
+    async function overrideRecord(id, new_status) {
+      await fetch('/api/attendance/override', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ record_id: id, new_status, note: 'Teacher manual confirmation' })
+      });
+      playTone('success');
+      showToast(`Record #${id} updated to ${new_status}.`, 'success');
+      loadDashboard();
+    }
+
+    function setFilter(filter) {
+      currentFilter = filter;
+      ['ALL', 'FLAGGED_REVIEW', 'REJECTED_SPOOF'].forEach(tab => {
+        const btn = document.getElementById('tab' + tab);
+        btn.className = tab === filter
+          ? 'px-2 py-0.5 rounded-md bg-indigo-600 text-white font-semibold'
+          : 'px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium';
+      });
+      renderAttendance();
+    }
+
+    function renderAttendance() {
+      const filtered = currentFilter === 'ALL'
+        ? cachedAttendance
+        : cachedAttendance.filter(a => a.status === currentFilter);
+
+      if (filtered.length === 0) {
+        document.getElementById('attendanceList').innerHTML =
+          `<p class="py-6 text-center text-slate-500">No attendance events in this view yet.</p>`;
+        return;
+      }
+
+      document.getElementById('attendanceList').innerHTML = filtered.slice(0, 30).map(a => {
+        const dotColor = a.status === 'PRESENT' ? 'bg-emerald-500' : (a.status === 'FLAGGED_REVIEW' ? 'bg-amber-500' : 'bg-rose-500');
+        return `
+          <div class="py-2 flex justify-between items-center gap-2">
+            <div class="flex items-start gap-2">
+              <span class="w-2 h-2 rounded-full ${dotColor} mt-1.5 shrink-0"></span>
+              <div>
+                <div class="font-semibold">${a.detected_name} <span class="font-normal text-slate-500 dark:text-slate-400">• ${a.status} (${a.similarity_score})</span></div>
+                <div class="text-[11px] text-slate-400">${a.timestamp} • ${a.liveness_method}</div>
+              </div>
+            </div>
+            ${a.status === 'FLAGGED_REVIEW' ? `
+              <div class="flex gap-1 shrink-0">
+                <button onclick="overrideRecord(${a.id}, 'PRESENT')" class="px-2 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold">Approve</button>
+                <button onclick="overrideRecord(${a.id}, 'UNKNOWN')" class="px-2 py-1 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold">Reject</button>
+              </div>` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function loadDashboard() {
+      const [sRes, aRes] = await Promise.all([fetch('/api/students'), fetch('/api/attendance')]);
+      const students = await sRes.json();
+      cachedAttendance = await aRes.json();
+
+      document.getElementById('studentCount').textContent = students.length;
+      document.getElementById('kpiEnrolled').textContent = students.length;
+      document.getElementById('kpiPresent').textContent = cachedAttendance.filter(a => a.status === 'PRESENT').length;
+      document.getElementById('kpiFlagged').textContent = cachedAttendance.filter(a => a.status === 'FLAGGED_REVIEW').length;
+      document.getElementById('kpiSpoofs').textContent = cachedAttendance.filter(a => a.status === 'REJECTED_SPOOF').length;
+
+      if (students.length === 0) {
+        document.getElementById('studentsList').innerHTML =
+          `<p class="py-4 text-center text-slate-500">No students enrolled yet.</p>`;
+      } else {
+        document.getElementById('studentsList').innerHTML = students.map(s => `
+          <div class="py-2 flex justify-between items-center">
+            <div>
+              <span class="font-semibold">${s.full_name}</span>
+              <span class="text-slate-500 dark:text-slate-400 ml-1 font-mono text-[11px]">(${s.student_id})</span>
+            </div>
+            <button onclick="deleteStudent('${s.student_id}')" class="inline-flex items-center gap-1 text-rose-500 hover:text-rose-400 font-semibold">
+              <i data-lucide="trash-2" class="w-3 h-3"></i> Delete
+            </button>
+          </div>
+        `).join('');
+      }
+
+      renderAttendance();
+      lucide.createIcons();
+    }
+
+    // Initialize saved theme & sound icons
+    const savedTheme = localStorage.getItem('faceguard_theme');
+    applyTheme(savedTheme ? savedTheme === 'dark' : false);
+    document.getElementById('soundIconWrap').innerHTML = '<i data-lucide="volume-2" class="w-3.5 h-3.5 text-indigo-500"></i>';
+    lucide.createIcons();
+    loadDashboard();
+  </script>
+</body>
+</html>

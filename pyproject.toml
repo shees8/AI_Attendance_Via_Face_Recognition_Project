@@ -1,0 +1,27 @@
+[project]
+name = "ai-attendance-via-face-recognition-project"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "shees8", email = "mohammadshees866@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "cryptography>=51.0.1",
+    "fastapi>=0.168.0",
+    "insightface>=2.1",
+    "matplotlib>=3.11.2",
+    "mediapipe>=1.4.0",
+    "onnxruntime>=1.32.0",
+    "opencv-python>=5.1.0.95",
+    "pandas>=3.1.2",
+    "scikit-learn>=1.10.0",
+    "scipy>=1.18.1",
+    "uvicorn>=0.56.0",
+]
+
+[project.scripts]
+ai-attendance-via-face-recognition-project = "ai_attendance_via_face_recognition_project:main"
+
+
